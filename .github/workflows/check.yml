@@ -1,0 +1,43 @@
+name: Compile Check
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Compile for simulator (unsigned)
+        run: |
+          set +e
+          xcodebuild \
+            -project DeepMate.xcodeproj \
+            -scheme DeepMate \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build > build.log 2>&1
+          status=$?
+
+          echo "===== ERRORS ====="
+          grep -E "error:" build.log | head -80
+          echo "===== ERRORS ====="
+
+          echo "===== TAIL ====="
+          tail -40 build.log
+
+          if [ $status -ne 0 ]; then exit 1; fi
+          if grep -q "error:" build.log; then exit 1; fi

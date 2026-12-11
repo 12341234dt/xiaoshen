@@ -1,0 +1,61 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        run: |
+          xcodebuild \
+            -project DeepMate.xcodeproj \
+            -scheme DeepMate \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1 || true
+
+          echo "===== BUILD ERRORS =====" >> $GITHUB_STEP_SUMMARY
+          grep -E "error:" build.log | head -60 >> $GITHUB_STEP_SUMMARY || echo "(无 error 行)" >> $GITHUB_STEP_SUMMARY
+          echo "===== BUILD ERRORS ====="
+          grep -E "error:" build.log | head -60 || echo "(无 error 行)"
+
+          echo "===== BUILD LOG TAIL ====="
+          tail -60 build.log || true
+
+          test -d build/Build/Products/Release-iphoneos/DeepMate.app
+
+      - name: 上传构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: 打包成 ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/DeepMate.app Payload/
+          zip -r DeepMate-unsigned.ipa Payload
+          ls -lh DeepMate-unsigned.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeepMate-unsigned-ipa
+          path: DeepMate-unsigned.ipa
